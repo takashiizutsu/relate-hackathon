@@ -1,0 +1,7 @@
+﻿.env
+.env.*
+!.env.example
+pipeline.rl
+*.rl
+__pycache__/
+*.pyc
