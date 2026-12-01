@@ -1,5 +1,5 @@
 # Databricks notebook source
-raise RuntimeError("Simulated pipeline failure")
+
 from pyspark.sql import functions as F
 
 # Bronzeテーブルを読み込む
