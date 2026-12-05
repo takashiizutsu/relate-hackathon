@@ -1,4 +1,3 @@
-
 import subprocess
 import json
 import graphviz
@@ -20,6 +19,7 @@ def run_query(query):
         encoding="utf-8",
         check=True
     )
+
     return json.loads(result.stdout)["data"]
 
 
@@ -36,23 +36,57 @@ def build_graph(run_id):
     statuses = run_query(f"""
     MATCH (r:TaskRun {{job_run_id: '{run_id}'}})
           -[:RUN_OF]->(t:Task)-[:WRITES_TO]->(s:Table)
-    RETURN DISTINCT s.name AS table_name, r.status AS status
+    RETURN DISTINCT
+        s.name AS table_name,
+        r.status AS status
     """)
 
     # Define colors for execution statuses
     colors = {
-        "SUCCESS": "#22C55E",
-        "FAILED": "#EF4444",
-        "UPSTREAM_FAILED": "#F59E0B",
-        "UNKNOWN": "#9CA3AF"
+        "SUCCESS": "#BBF7D0",
+        "FAILED": "#FECACA",
+        "UPSTREAM_FAILED": "#FDE68A",
+        "UNKNOWN": "#E5E7EB"
+    }
+
+    border_colors = {
+        "SUCCESS": "#16A34A",
+        "FAILED": "#DC2626",
+        "UPSTREAM_FAILED": "#D97706",
+        "UNKNOWN": "#6B7280"
     }
 
     # Create a directed graph
     graph = graphviz.Digraph()
 
-    graph.attr(rankdir="TB")
-    graph.attr("node", shape="box", style="rounded,filled",
-               fontcolor="black")
+    # Configure graph layout
+    graph.attr(
+        rankdir="TB",
+        bgcolor="transparent",
+        pad="0.3",
+        nodesep="0.35",
+        ranksep="0.65"
+    )
+
+    # Configure node appearance
+    graph.attr(
+        "node",
+        shape="box",
+        style="rounded,filled",
+        fontname="Arial",
+        fontsize="13",
+        fontcolor="#111827",
+        penwidth="1.8",
+        margin="0.18,0.14"
+    )
+
+    # Configure dependency arrows
+    graph.attr(
+        "edge",
+        color="#94A3B8",
+        penwidth="1.8",
+        arrowsize="0.8"
+    )
 
     # Collect table names and execution statuses
     table_statuses = {}
@@ -70,16 +104,21 @@ def build_graph(run_id):
         if current != "SUCCESS":
             table_statuses[name] = status
 
-    # Create nodes
+    # Create table nodes
     for name, status in table_statuses.items():
+
         graph.node(
             name,
             label=f"{name}\n{status}",
-            fillcolor=colors.get(status, "#9CA3AF")
+            fillcolor=colors.get(status, "#E5E7EB"),
+            color=border_colors.get(status, "#6B7280")
         )
 
     # Create dependency edges
     for row in dependencies:
-        graph.edge(row["upstream"], row["downstream"])
+        graph.edge(
+            row["upstream"],
+            row["downstream"]
+        )
 
     return graph

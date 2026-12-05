@@ -1,9 +1,13 @@
-
+﻿import os
+import requests
 import streamlit as st
 import subprocess
 import sys
 import json
+from datetime import datetime
 from visualize import build_graph
+
+JOB_ID = 20033385313031
 
 st.set_page_config(
     page_title="Pipeline Investigator",
@@ -12,61 +16,137 @@ st.set_page_config(
 )
 
 st.title("Pipeline Investigator")
-st.caption("Powered by Neo4j Relate & Gemini")
+st.caption("Databricks × GitHub × Neo4j Relate × Gemini")
 
 st.markdown(
-    "Investigate Databricks pipeline failures "
-    "using GitHub code changes and graph-based analysis."
+    "Investigate pipeline failures, identify code changes, "
+    "and visualize downstream impact."
 )
 
 
-# Execute an existing Python script
-def run_script(filename):
+# Retrieve recent completed Databricks job runs
+def get_job_runs():
+    response = requests.get(
+        f"{os.environ['DATABRICKS_HOST']}/api/2.2/jobs/runs/list",
+        headers={
+            "Authorization": f"Bearer {os.environ['DATABRICKS_TOKEN']}"
+        },
+        params={
+            "job_id": JOB_ID,
+            "completed_only": "true",
+            "limit": 25
+        },
+        timeout=30
+    )
+
+    response.raise_for_status()
+    return response.json().get("runs", [])
+
+
+# Format run labels for the selection menu
+def format_run(run):
+    date = datetime.fromtimestamp(
+        run["start_time"] / 1000
+    ).strftime("%b %d, %Y %H:%M")
+
+    status = run.get("state", {}).get(
+        "result_state", "UNKNOWN"
+    )
+
+    return f"{date} | {status} | Run ID: {run['run_id']}"
+
+
+# Execute a script using the selected run ID
+def run_script(filename, run_id):
     result = subprocess.run(
-        [sys.executable, filename],
+        [
+            sys.executable,
+            filename,
+            "--run-id",
+            str(run_id)
+        ],
         capture_output=True,
         encoding="utf-8",
         errors="replace",
         check=True
     )
+
     return result.stdout
+
+
+# Retrieve available job runs
+try:
+    runs = get_job_runs()
+
+except Exception as e:
+    st.error(f"Unable to retrieve job runs: {e}")
+    st.stop()
+
+
+if not runs:
+    st.warning("No completed job runs found.")
+    st.stop()
+
+
+# Select a historical job run
+run_options = {
+    str(run["run_id"]): run
+    for run in runs
+}
+
+selected_run_id = st.selectbox(
+    "Select a Databricks Job Run",
+    options=list(run_options.keys()),
+    format_func=lambda run_id: format_run(
+        run_options[run_id]
+    )
+)
 
 
 # Run the investigation workflow
 if st.button("Investigate Pipeline", type="primary"):
 
-    # Clear previous investigation results
-    for key in ["report", "graph", "run_id"]:
-        st.session_state.pop(key, None)
+    st.session_state.pop("investigation", None)
+    st.session_state.pop("graph", None)
 
     try:
-        with st.status("Investigating pipeline...", expanded=True) as status:
+        with st.status(
+            "Investigating pipeline...",
+            expanded=True
+        ) as progress:
 
             st.write("Synchronizing Databricks...")
-            run_script("sync_databricks.py")
+            run_script(
+                "sync_databricks.py",
+                selected_run_id
+            )
 
             st.write("Synchronizing GitHub...")
-            run_script("sync_github.py")
+            run_script(
+                "sync_github.py",
+                selected_run_id
+            )
 
-            st.write("Analyzing failures with Relate and Gemini...")
-            result = json.loads(run_script("investigate.py"))
+            st.write("Analyzing pipeline execution...")
+            result = json.loads(
+                run_script(
+                    "investigate.py",
+                    selected_run_id
+                )
+            )
 
-            # Retrieve structured investigation results
-            run_id = result["job_run_id"]
-            report = result["analysis"]
+            st.write("Generating dependency graph...")
+            graph = build_graph(
+                result["job_run_id"]
+            )
 
-            # Generate the dependency graph
-            st.write("Generating pipeline dependency graph...")
-            graph = build_graph(run_id)
-
-            # Store investigation results
-            st.session_state["run_id"] = run_id
-            st.session_state["report"] = report
+            st.session_state["investigation"] = result
             st.session_state["graph"] = graph
 
-            status.update(
+            progress.update(
                 label="Investigation completed",
-                state="complete"
+                state="complete",
+                expanded=False
             )
 
     except subprocess.CalledProcessError as e:
@@ -77,21 +157,106 @@ if st.button("Investigate Pipeline", type="primary"):
         st.error(f"Investigation failed: {e}")
 
 
-# Display the investigated job run ID
-if "run_id" in st.session_state:
-    st.caption(f"Job Run ID: {st.session_state['run_id']}")
+# Display investigation results
+result = st.session_state.get("investigation")
 
+if result and result["job_run_id"] == selected_run_id:
 
-# Display the pipeline dependency graph
-if "graph" in st.session_state:
+    run_id = result["job_run_id"]
+    statuses = result["task_statuses"]
+    job_status = result["job_status"]
+    ai_skipped = result["ai_skipped"]
+
+    total = len(statuses)
+
+    succeeded = sum(
+        status == "SUCCESS"
+        for status in statuses.values()
+    )
+
+    failed = sum(
+        status == "FAILED"
+        for status in statuses.values()
+    )
+
+    blocked = sum(
+        status == "UPSTREAM_FAILED"
+        for status in statuses.values()
+    )
+
+    other = total - succeeded - failed - blocked
+
     st.divider()
-    st.subheader("Pipeline Dependency Graph")
-    st.graphviz_chart(st.session_state["graph"])
-    st.caption("Colors indicate task execution status.")
 
+    st.subheader("Pipeline Overview")
+    st.caption(f"Job Run ID: {run_id}")
 
-# Display the investigation report
-if "report" in st.session_state:
+    if ai_skipped:
+        st.success("Pipeline Completed Successfully")
+
+    elif job_status == "FAILED" or failed > 0:
+        st.error("Pipeline Failed")
+
+    else:
+        st.warning(
+            f"Pipeline Requires Attention: {job_status}"
+        )
+
+    # Display KPI metrics
+    col1, col2, col3, col4, col5 = st.columns(5)
+
+    col1.metric("Total Tasks", total)
+    col2.metric("Succeeded", succeeded)
+    col3.metric("Failed", failed)
+    col4.metric("Blocked", blocked)
+    col5.metric("Other", other)
+
     st.divider()
-    st.subheader("AI Investigation Report")
-    st.markdown(st.session_state["report"])
+
+    # Display dependency graph and report
+    graph_col, report_col = st.columns(
+        [1, 2],
+        gap="large"
+    )
+
+    with graph_col:
+
+        st.subheader("Pipeline Dependency Graph")
+
+        st.graphviz_chart(
+            st.session_state["graph"]
+        )
+
+        st.markdown(
+            ":green[●] Succeeded  \n"
+            ":red[●] Failed  \n"
+            ":orange[●] Blocked  \n"
+            ":gray[●] Other / Unknown"
+        )
+
+        with st.expander("Task Execution Details"):
+            for name, status in statuses.items():
+                st.write(f"**{name}**: {status}")
+
+    with report_col:
+
+        if ai_skipped:
+            st.subheader("Execution Summary")
+        else:
+            st.subheader("AI Investigation Report")
+
+        st.markdown(result["analysis"])
+
+    st.divider()
+
+    st.caption(
+        "Powered by Databricks, GitHub, "
+        "Neo4j Relate, and Google Gemini."
+    )
+
+else:
+
+    st.info(
+        "Select a completed job run and click "
+        "Investigate Pipeline."
+    )
