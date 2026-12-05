@@ -153,3 +153,18 @@ without calling Gemini.
 - Proactive incident detection
 - Integration with enterprise incident management systems
 - Human-approved remediation workflows
+
+## Offline Graph Demo
+
+The repository includes demo_pipeline.rl, a persistent Relate
+database containing sample execution history, Git commits,
+code changes, and pipeline dependencies.
+
+Explore the graph without Databricks or Gemini credentials:
+
+    relate --database ./demo_pipeline.rl --read-only "MATCH (n) RETURN n"
+
+    relate --database ./demo_pipeline.rl --read-only "MATCH (a)-[r]->(b) RETURN a, r, b"
+
+The offline database supports graph exploration.
+The live Streamlit investigation workflow requires API credentials.

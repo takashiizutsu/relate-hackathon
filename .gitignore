@@ -5,3 +5,4 @@ pipeline.rl
 *.rl
 __pycache__/
 *.pyc
+!demo_pipeline.rl
