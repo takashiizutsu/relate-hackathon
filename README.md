@@ -1,4 +1,4 @@
-﻿# Pipeline Investigator
+# Pipeline Investigator
 
 Graph-powered root cause analysis for data pipeline failures.
 
@@ -168,3 +168,18 @@ Explore the graph without Databricks or Gemini credentials:
 
 The offline database supports graph exploration.
 The live Streamlit investigation workflow requires API credentials.
+
+## Interactive Offline Demo
+
+Run the application without Databricks or Gemini credentials:
+
+    python -m streamlit run app.py
+
+Offline Demo is selected by default.
+
+Select a recorded job run and click Investigate Pipeline to explore
+execution statuses, dependency graphs, error messages, Git commits,
+code changes, and downstream impact using the bundled Relate database.
+
+Offline reports are generated from graph evidence without calling Gemini.
+Select Live Investigation to connect to Databricks, GitHub, and Gemini.

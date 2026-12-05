@@ -1,4 +1,4 @@
-﻿import os
+import os
 import requests
 import streamlit as st
 import subprocess
@@ -14,6 +14,19 @@ st.set_page_config(
     page_icon="🔍",
     layout="wide"
 )
+
+# Select investigation mode before connecting to external APIs
+mode = st.sidebar.radio(
+    "Investigation Mode",
+    ["Offline Demo", "Live Investigation"],
+    index=0
+)
+
+if mode == "Offline Demo":
+    from demo_mode import render_demo
+    render_demo()
+    st.stop()
+
 
 st.title("Pipeline Investigator")
 st.caption("Databricks × GitHub × Neo4j Relate × Gemini")
